@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,8 +30,34 @@ func NewTechnicianRepository(db *gorm.DB) TechnicianRepository {
 func (r *technicianRepository) Create(technician *domain.Technician, lon float64, lat float64) error {
 	var existing domain.Technician
 	err := r.db.Unscoped().Where("user_id = ?", technician.UserID).First(&existing).Error
+
 	if err == nil {
-		r.db.Unscoped().Delete(&existing)
+		updateQuery := `
+			UPDATE technicians
+			SET specialization = ?,
+				experience_years = ?,
+				latitude = ?,
+				longitude = ?,
+				is_available = true,
+				location = ST_SetSRID(ST_MakePoint(?, ?), 4326),
+				deleted_at = NULL,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE user_id = ?
+		`
+		return r.db.Exec(
+			updateQuery,
+			technician.Specialization,
+			technician.ExperienceYears,
+			lat,
+			lon,
+			lon,
+			lat,
+			technician.UserID,
+		).Error
+	}
+
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
 	}
 
 	if technician.ID == uuid.Nil {
@@ -41,11 +68,23 @@ func (r *technicianRepository) Create(technician *domain.Technician, lon float64
 	technician.Longitude = lon
 	technician.IsAvailable = true
 
-	query := `
+	insertQuery := `
 		INSERT INTO technicians (id, user_id, specialization, experience_years, rating, latitude, longitude, is_available, location, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 	`
-	return r.db.Exec(query, technician.ID, technician.UserID, technician.Specialization, technician.ExperienceYears, technician.Rating, lat, lon, technician.IsAvailable, lon, lat).Error
+	return r.db.Exec(
+		insertQuery,
+		technician.ID,
+		technician.UserID,
+		technician.Specialization,
+		technician.ExperienceYears,
+		technician.Rating,
+		lat,
+		lon,
+		technician.IsAvailable,
+		lon,
+		lat,
+	).Error
 }
 
 func (r *technicianRepository) FindNearby(lon float64, lat float64, radiusKm int) ([]domain.Technician, error) {
