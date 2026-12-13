@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"github.com/noireveil/ecoserve-backend/internal/delivery/http/middleware"
 	"github.com/noireveil/ecoserve-backend/internal/domain"
 	"github.com/noireveil/ecoserve-backend/internal/usecase"
+	"github.com/noireveil/ecoserve-backend/pkg/utils"
 )
 
 type TechnicianHandler struct {
@@ -93,8 +96,25 @@ func (h *TechnicianHandler) Register(c *fiber.Ctx) error {
 	}
 
 	if err := h.techUsecase.RegisterTechnician(&tech, req.Longitude, req.Latitude); err != nil {
+		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "23505") {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Akun ini sudah terdaftar sebagai teknisi"})
+		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+
+	token, err := utils.GenerateToken(userID, "technician")
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Teknisi terdaftar, tetapi gagal memperbarui sesi token"})
+	}
+
+	c.Cookie(&fiber.Cookie{
+		Name:     "jwt",
+		Value:    token,
+		Expires:  time.Now().Add(24 * time.Hour),
+		HTTPOnly: true,
+		SameSite: "None",
+		Secure:   true,
+	})
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"message": "Teknisi berhasil didaftarkan"})
 }
